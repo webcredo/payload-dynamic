@@ -44,7 +44,7 @@ Install the beta from npm.
 npm install payload-dynamic@beta
 ```
 
-If the npm beta tag is not available yet, install the tarball from the [GitHub releases](https://github.com/webcredo/payload-dynamic/releases), or install a local copy with `npm install ./payload-dynamic-0.2.2.tgz`.
+If the npm beta tag is not available yet, install the tarball from the [GitHub releases](https://github.com/webcredo/payload-dynamic/releases), or install a local copy with `npm install ./payload-dynamic-0.2.3.tgz`.
 
 ### Build a tarball from source
 
