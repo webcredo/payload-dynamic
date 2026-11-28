@@ -28,9 +28,10 @@ import { StrikethroughFeatureClient as StrikethroughFeatureClient_e70f5e05f09f93
 import { UnderlineFeatureClient as UnderlineFeatureClient_e70f5e05f09f93e00b997edb1ef0c864 } from '@payloadcms/richtext-lexical/client'
 import { BoldFeatureClient as BoldFeatureClient_e70f5e05f09f93e00b997edb1ef0c864 } from '@payloadcms/richtext-lexical/client'
 import { ItalicFeatureClient as ItalicFeatureClient_e70f5e05f09f93e00b997edb1ef0c864 } from '@payloadcms/richtext-lexical/client'
+import { RichTextValueLabel as RichTextValueLabel_4cfd80a45eb136a337dfad26e5e2df65 } from 'payload-dynamic/react'
+import { RichTextValueDescription as RichTextValueDescription_4cfd80a45eb136a337dfad26e5e2df65 } from 'payload-dynamic/react'
 import { BlockTypeField as BlockTypeField_4cfd80a45eb136a337dfad26e5e2df65 } from 'payload-dynamic/react'
 import { EntryValueArray as EntryValueArray_4cfd80a45eb136a337dfad26e5e2df65 } from 'payload-dynamic/react'
-import { ValueRowLabel as ValueRowLabel_4cfd80a45eb136a337dfad26e5e2df65 } from 'payload-dynamic/react'
 import { NestedValueField as NestedValueField_4cfd80a45eb136a337dfad26e5e2df65 } from 'payload-dynamic/react'
 import { NestedEntryRowLabel as NestedEntryRowLabel_4cfd80a45eb136a337dfad26e5e2df65 } from 'payload-dynamic/react'
 import { EntryFields as EntryFields_4cfd80a45eb136a337dfad26e5e2df65 } from 'payload-dynamic/react'
@@ -81,9 +82,10 @@ export const importMap = {
   "@payloadcms/richtext-lexical/client#UnderlineFeatureClient": UnderlineFeatureClient_e70f5e05f09f93e00b997edb1ef0c864,
   "@payloadcms/richtext-lexical/client#BoldFeatureClient": BoldFeatureClient_e70f5e05f09f93e00b997edb1ef0c864,
   "@payloadcms/richtext-lexical/client#ItalicFeatureClient": ItalicFeatureClient_e70f5e05f09f93e00b997edb1ef0c864,
+  "payload-dynamic/react#RichTextValueLabel": RichTextValueLabel_4cfd80a45eb136a337dfad26e5e2df65,
+  "payload-dynamic/react#RichTextValueDescription": RichTextValueDescription_4cfd80a45eb136a337dfad26e5e2df65,
   "payload-dynamic/react#BlockTypeField": BlockTypeField_4cfd80a45eb136a337dfad26e5e2df65,
   "payload-dynamic/react#EntryValueArray": EntryValueArray_4cfd80a45eb136a337dfad26e5e2df65,
-  "payload-dynamic/react#ValueRowLabel": ValueRowLabel_4cfd80a45eb136a337dfad26e5e2df65,
   "payload-dynamic/react#NestedValueField": NestedValueField_4cfd80a45eb136a337dfad26e5e2df65,
   "payload-dynamic/react#NestedEntryRowLabel": NestedEntryRowLabel_4cfd80a45eb136a337dfad26e5e2df65,
   "payload-dynamic/react#EntryFields": EntryFields_4cfd80a45eb136a337dfad26e5e2df65,

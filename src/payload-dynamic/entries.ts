@@ -52,7 +52,6 @@ export { hasEntryMatching as hasEntryValueReferences } from './entry-queries'
 
 const entryAdminComponents = {
   arrayField: 'payload-dynamic/react#EntryFields',
-  rowLabel: 'payload-dynamic/react#ValueRowLabel',
   choiceField: 'payload-dynamic/react#ChoiceField',
   textValueField: 'payload-dynamic/react#TextValueField',
   codeValueField: 'payload-dynamic/react#CodeValueField',
@@ -868,7 +867,6 @@ export function entryCollection({
             admin: {
               components: {
                 Field: entryAdminComponents.nestedItemsField,
-                RowLabel: entryAdminComponents.rowLabel,
               },
               isSortable: false,
             },
@@ -958,7 +956,6 @@ export function entryCollection({
               path: entryAdminComponents.arrayField,
               clientProps: { definitionSlug, entrySlug, preserveValuePresence, maxNestingDepth },
             },
-            RowLabel: entryAdminComponents.rowLabel,
           },
           isSortable: false,
         },

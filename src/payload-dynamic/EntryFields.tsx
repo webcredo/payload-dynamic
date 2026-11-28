@@ -4,9 +4,13 @@ import {
   ArrayField,
   Button,
   CodeField,
+  FieldDescription,
+  FieldLabel,
+  GroupField,
   RadioGroupField,
   RenderFields,
   SelectInput,
+  ShimmerEffect,
   Tabs,
   TextareaField,
   TextField,
@@ -18,7 +22,14 @@ import {
   useFormFields,
   useRowLabel,
 } from '@payloadcms/ui'
-import type { ArrayFieldClientProps, TextareaFieldClientProps, TextFieldClientProps } from 'payload'
+import type {
+  ArrayFieldClientProps,
+  ClientField,
+  FieldDescriptionClientProps,
+  RichTextFieldLabelClientProps,
+  TextareaFieldClientProps,
+  TextFieldClientProps,
+} from 'payload'
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { CollectionBreadcrumb } from './CollectionBreadcrumb'
 import type { DefinitionField } from './definitions'
@@ -39,8 +50,16 @@ import {
 
 type Definition = { fields: DefinitionField[]; title: string }
 type LoadResult = ({ id: string } & Definition) | { id: string; error: true }
+type StoredValueRow = {
+  fieldKey: string
+  fieldLabel: string
+  fieldType: DefinitionField['fieldType']
+  fieldMany?: boolean
+}
 
-const DefinitionFields = createContext<ReadonlyMap<string, DefinitionField> | undefined>(undefined)
+const EntryFieldDefinition = createContext<
+  { field: DefinitionField; inTab: boolean; readOnly?: boolean } | undefined
+>(undefined)
 const NestedDefinition = createContext<
   | {
       field: DefinitionField
@@ -51,16 +70,18 @@ const NestedDefinition = createContext<
   | undefined
 >(undefined)
 
-function useValueDefinition(fallbackPath: string) {
+export function useValueDefinition(fallbackPath: string) {
   const path = useFieldPath() ?? fallbackPath
-  const definitions = useContext(DefinitionFields)
-  const rowPath = path.slice(0, path.lastIndexOf('.'))
-  const key = useFormFields(([state]) => state[`${rowPath}.fieldKey`]?.value)
-  const fieldPath = useFormFields(([state]) => state[`${rowPath}.fieldPath`]?.value)
+  const context = useContext(EntryFieldDefinition)
+  return { definition: context?.field, inTab: context?.inTab, path, readOnly: context?.readOnly }
+}
+
+function displayValueField<T extends ClientField>(field: T, definition: DefinitionField): T {
   return {
-    definition: definitions?.get(String(key)),
-    fieldPath: typeof fieldPath === 'string' && fieldPath ? fieldPath : String(key),
-    path,
+    ...field,
+    label: definition.label,
+    required: Boolean(definition.required),
+    admin: { ...field.admin, description: definition.description ?? undefined },
   }
 }
 
@@ -109,9 +130,44 @@ export function ValueRowLabel() {
   return data?.fieldLabel || 'Field value'
 }
 
-export function ChoiceField(props: TextFieldClientProps) {
-  const { field, readOnly } = props
+export function RichTextValueLabel(props: RichTextFieldLabelClientProps) {
+  const { definition, path } = useValueDefinition(props.path ?? '')
+  const labelID = useId()
+  if (!definition) return null
+  return (
+    <span
+      id={labelID}
+      ref={(label) => {
+        // Lexical builds the outer editor's accessible name before the definition loads.
+        const editor = label?.closest('[role="group"][data-field-path]')
+        if (!editor) return
+        editor.setAttribute('aria-labelledby', labelID)
+        return () => {
+          if (editor.getAttribute('aria-labelledby') === labelID) {
+            editor.removeAttribute('aria-labelledby')
+          }
+        }
+      }}
+    >
+      <FieldLabel
+        as="span"
+        label={definition.label}
+        path={path}
+        required={Boolean(definition.required)}
+      />
+    </span>
+  )
+}
+
+export function RichTextValueDescription(props: FieldDescriptionClientProps) {
   const { definition, path } = useValueDefinition(props.path)
+  return <FieldDescription description={definition?.description ?? undefined} path={path} />
+}
+
+export function ChoiceField(props: TextFieldClientProps) {
+  const { field } = props
+  const { definition, path, readOnly: readOnlyFromEntry } = useValueDefinition(props.path)
+  const readOnly = props.readOnly || readOnlyFromEntry
   const { disabled, setValue, showError, value } = useField<string | null>({
     potentiallyStalePath: path,
   })
@@ -163,39 +219,46 @@ export function ChoiceField(props: TextFieldClientProps) {
 }
 
 export function CodeValueField(props: TextareaFieldClientProps) {
-  const { definition, path } = useValueDefinition(props.path)
-  if (definition?.fieldType !== 'code') return <TextareaField {...props} path={path} />
+  const { definition, path, readOnly: readOnlyFromEntry } = useValueDefinition(props.path)
+  if (!definition) return null
+  const readOnly = props.readOnly || readOnlyFromEntry
+  const field = {
+    ...props.field,
+    label: definition.label,
+    required: Boolean(definition.required),
+    admin: { ...props.field.admin, description: definition.description ?? undefined },
+  }
+  if (definition.fieldType !== 'code') {
+    return <TextareaField {...props} field={field} path={path} readOnly={readOnly} />
+  }
 
   return (
     <CodeField
-      field={{
-        type: 'code',
-        name: props.field.name,
-        label: definition.label,
-        required: Boolean(definition.required),
-        admin: { description: definition.description ?? undefined },
-      }}
+      field={{ ...field, type: 'code' }}
       path={path}
       permissions={props.permissions}
-      readOnly={props.readOnly}
+      readOnly={readOnly}
     />
   )
 }
 
 export function TextValueField(props: TextFieldClientProps) {
-  const { definition, path } = useValueDefinition(props.path)
-  if (definition?.fieldType !== 'slug') return <TextField {...props} path={path} />
+  const { definition, path, readOnly } = useValueDefinition(props.path)
+  if (!definition) return null
   return (
     <TextField
       {...props}
       path={path}
+      readOnly={props.readOnly || readOnly}
       field={{
         ...props.field,
         label: definition.label,
         required: Boolean(definition.required),
         admin: {
           ...props.field.admin,
-          description: definition.description ?? 'Formatted as a slug on save.',
+          description:
+            definition.description ??
+            (definition.fieldType === 'slug' ? 'Formatted as a slug on save.' : undefined),
         },
       }}
     />
@@ -207,7 +270,7 @@ export function BlockTypeField(props: TextFieldClientProps) {
   const path = useFieldPath() ?? props.path
   const nested = useContext(NestedDefinition)
   const { disabled, setValue, showError, value } = useField<string>({ potentiallyStalePath: path })
-  if (nested?.field.fieldType !== 'blocks') return null
+  if (nested?.field.fieldType !== 'blocks' || value) return null
 
   return (
     <SelectInput
@@ -218,7 +281,7 @@ export function BlockTypeField(props: TextFieldClientProps) {
       }}
       options={(nested.field.fields ?? []).map(({ key, label }) => ({ label, value: key }))}
       path={path}
-      readOnly={readOnly || disabled || Boolean(value)}
+      readOnly={readOnly || disabled}
       required
       showError={showError}
       value={value}
@@ -230,7 +293,8 @@ export function NestedEntryRowLabel() {
   const nested = useContext(NestedDefinition)
   const { data, rowNumber } = useRowLabel<{ blockKey?: string }>()
   const block = nested?.field.fields?.find(({ key }) => key === data?.blockKey)
-  return block?.label || `${nested?.field.fieldType === 'blocks' ? 'Block' : 'Row'} ${rowNumber}`
+  const number = String((rowNumber ?? 0) + 1).padStart(2, '0')
+  return block?.label || `${nested?.field.fieldType === 'blocks' ? 'Block' : 'Row'} ${number}`
 }
 
 export function NestedValueField({
@@ -243,12 +307,15 @@ export function NestedValueField({
   stableRowKeys?: boolean
   maxNestingDepth?: number
 }) {
-  const { definition, fieldPath, path } = useValueDefinition(props.path)
+  const { definition, inTab, path, readOnly: readOnlyFromEntry } = useValueDefinition(props.path)
+  const rowPath = path.slice(0, path.lastIndexOf('.'))
+  const storedFieldPath = useFormFields(([state]) => state[`${rowPath}.fieldPath`]?.value)
   const { addFieldRow, dispatchFields, getDataByPath, removeFieldRow } = useForm()
   const { disabled, rows } = useField({ hasRows: true, potentiallyStalePath: path })
   const type = definition?.fieldType
   const isFixed = type === 'group' || type === 'tabs'
-  const { readOnly, schemaPath = path } = props
+  const { schemaPath = path } = props
+  const readOnly = props.readOnly || readOnlyFromEntry
   const firstRow = rows?.[0]
   const canEditFixed = preserveValuePresence && !readOnly && !disabled
   const rowKeyOwners = useRef(new Map<string, string>())
@@ -284,24 +351,52 @@ export function NestedValueField({
 
   if (!definition || (!isFixed && type !== 'array' && type !== 'blocks')) return null
   const names = nestingAliases(maxNestingDepth)
+  const fieldPath =
+    typeof storedFieldPath === 'string' && storedFieldPath ? storedFieldPath : definition.key
+  const items = props.field.fields.filter((field) => 'name' in field && field.name === names.items)
+  const description = definition.description ?? undefined
   return (
     <NestedDefinition.Provider
       value={{ field: definition, fieldPath, preserveValuePresence, maxNestingDepth }}
     >
       {isFixed ? (
         <>
-          {firstRow && !firstRow.isLoading && (
-            <RenderFields
-              fields={props.field.fields.filter(
-                (field) => 'name' in field && field.name === names.items,
-              )}
-              parentIndexPath=""
-              parentPath={`${path}.0`}
-              parentSchemaPath={schemaPath}
-              permissions={props.permissions === true ? true : (props.permissions?.fields ?? {})}
-              readOnly={readOnly || disabled}
-            />
-          )}
+          {firstRow &&
+            !firstRow.isLoading &&
+            (type === 'group' && !inTab ? (
+              <GroupField
+                field={{
+                  type: 'group',
+                  name: props.field.name,
+                  label: definition.label,
+                  admin: { description, hideGutter: false },
+                  fields: items,
+                }}
+                forceRender={props.forceRender}
+                indexPath=""
+                parentPath={`${path}.0`}
+                parentSchemaPath={schemaPath}
+                path={`${path}.0`}
+                permissions={props.permissions}
+                readOnly={readOnly || disabled}
+                schemaPath={schemaPath}
+              />
+            ) : (
+              <>
+                <FieldDescription description={description} path={path} />
+                <RenderFields
+                  fields={items}
+                  forceRender={props.forceRender}
+                  parentIndexPath=""
+                  parentPath={`${path}.0`}
+                  parentSchemaPath={schemaPath}
+                  permissions={
+                    props.permissions === true ? true : (props.permissions?.fields ?? {})
+                  }
+                  readOnly={readOnly || disabled}
+                />
+              </>
+            ))}
           {canEditFixed && firstRow && !firstRow.isLoading && !definition.required && (
             <Button
               buttonStyle="ghost"
@@ -309,7 +404,7 @@ export function NestedValueField({
                 removeFieldRow({ path, rowIndex: 0 })
                 dispatchFields({
                   type: 'UPDATE',
-                  path: `${path.slice(0, path.lastIndexOf('.'))}.valuePresence`,
+                  path: `${rowPath}.valuePresence`,
                   value: 'null',
                   valid: true,
                 })
@@ -331,6 +426,7 @@ export function NestedValueField({
         <ArrayField
           {...props}
           path={path}
+          readOnly={readOnly}
           field={{
             ...props.field,
             label: definition.label,
@@ -361,16 +457,15 @@ export function EntryValueArray(props: ArrayFieldClientProps) {
   const { readOnly, schemaPath = path } = props
   const rowPath = path.slice(0, path.lastIndexOf('.'))
   const blockKey = useFormFields(([state]) => state[`${rowPath}.blockKey`]?.value)
-  const { disabled, rows } = useField({ hasRows: true, potentiallyStalePath: path })
+  const { disabled } = useField({ hasRows: true, potentiallyStalePath: path })
   const isBlocks = nested?.field.fieldType === 'blocks'
   const isTabs = nested?.field.fieldType === 'tabs'
   const block = isBlocks ? nested.field.fields?.find(({ key }) => key === blockKey) : undefined
   const fields = isBlocks ? block?.fields : nested?.field.fields
   const prefix = block ? `${nested?.fieldPath}.${block.key}` : nested?.fieldPath
   const preserveValuePresence = nested?.preserveValuePresence ?? false
-  const definitions = useMemo(() => new Map(fields?.map((field) => [field.key, field])), [fields])
   const [activeTab, setActiveTab] = useState<string>()
-  const tab = (activeTab && definitions.get(activeTab)) || fields?.[0]
+  const tab = fields?.find(({ key }) => key === activeTab) ?? fields?.[0]
   const tabsID = useId()
 
   useEffect(() => {
@@ -398,7 +493,7 @@ export function EntryValueArray(props: ArrayFieldClientProps) {
 
   if (!fields) return null
   return (
-    <DefinitionFields.Provider value={definitions}>
+    <>
       {isTabs && tab && (
         <Tabs
           onChange={setActiveTab}
@@ -411,64 +506,88 @@ export function EntryValueArray(props: ArrayFieldClientProps) {
           value={tab.key}
         />
       )}
-      {rows?.map((row, index) => {
-        if (row.isLoading) return null
-        const itemPath = `${path}.${index}`
-        return (
-          <NestedItem
-            key={row.id}
-            path={itemPath}
-            props={props}
-            maxNestingDepth={nested?.maxNestingDepth ?? defaultNestingDepth}
-            tab={isTabs ? tab?.key : undefined}
-            tabsID={tabsID}
-          />
-        )
-      })}
-    </DefinitionFields.Provider>
+      <EntryValueFields
+        array={props}
+        definitions={fields}
+        maxNestingDepth={nested?.maxNestingDepth ?? defaultNestingDepth}
+        path={path}
+        readOnly={readOnly || disabled}
+        tab={isTabs && tab ? { activeKey: tab.key, id: tabsID } : undefined}
+      />
+    </>
   )
 }
 
-function NestedItem({
+function EntryValueFields({
+  array,
+  definitions,
   maxNestingDepth,
   path,
-  props,
+  readOnly,
   tab,
-  tabsID,
 }: {
+  array: ArrayFieldClientProps
+  definitions: DefinitionField[]
   maxNestingDepth: number
   path: string
-  props: ArrayFieldClientProps
-  tab?: string
-  tabsID: string
+  readOnly?: boolean
+  tab?: { activeKey: string; id: string }
 }) {
-  const key = useFormFields(([state]) => state[`${path}.fieldKey`]?.value)
-  const definition = useContext(DefinitionFields)?.get(String(key))
-  if (!definition) return null
-
-  const column = storageValueColumn(valueColumn(definition), nestingAliases(maxNestingDepth))
-  const inputs = (
-    <RenderFields
-      fields={props.field.fields.filter((field) => 'name' in field && field.name === column)}
-      parentIndexPath=""
-      parentPath={path}
-      parentSchemaPath={props.schemaPath ?? props.path}
-      permissions={props.permissions === true ? true : (props.permissions?.fields ?? {})}
-      readOnly={props.readOnly}
-    />
+  const rows = useFormFields(([state]) =>
+    JSON.stringify(
+      state[path]?.rows?.map((row, index) =>
+        row.isLoading ? null : state[`${path}.${index}.fieldKey`]?.value,
+      ) ?? [],
+    ),
   )
-  return tab ? (
-    <div
-      aria-labelledby={`${tabsID}-tab-${definition.key}`}
-      hidden={tab !== definition.key}
-      id={`${tabsID}-panel-${definition.key}`}
-      role="tabpanel"
-    >
-      {inputs}
-    </div>
-  ) : (
-    <div>
-      <strong>{definition.label}</strong>
+  const byKey = useMemo(
+    () => new Map((JSON.parse(rows) as (string | null)[]).map((key, index) => [key, index])),
+    [rows],
+  )
+  const names = nestingAliases(maxNestingDepth)
+  const permissions = array.permissions === true ? true : (array.permissions?.fields ?? {})
+
+  const inputs = definitions.map((definition) => {
+    const index = byKey.get(definition.key)
+    if (index === undefined) return null
+    const column = storageValueColumn(valueColumn(definition), names)
+    const field = array.field.fields.find((field) => 'name' in field && field.name === column)
+    if (!field) return null
+
+    const input = (
+      <RenderFields
+        fields={[displayValueField(field, definition)]}
+        forceRender={array.forceRender}
+        parentIndexPath=""
+        parentPath={`${path}.${index}`}
+        parentSchemaPath={array.schemaPath ?? path}
+        permissions={permissions}
+        readOnly={readOnly}
+      />
+    )
+    return (
+      <EntryFieldDefinition.Provider
+        key={definition.key}
+        value={{ field: definition, inTab: Boolean(tab), readOnly }}
+      >
+        {tab ? (
+          <div
+            aria-labelledby={`${tab.id}-tab-${definition.key}`}
+            hidden={tab.activeKey !== definition.key}
+            id={`${tab.id}-panel-${definition.key}`}
+            role="tabpanel"
+          >
+            {input}
+          </div>
+        ) : (
+          input
+        )}
+      </EntryFieldDefinition.Provider>
+    )
+  })
+  // Follow Payload's field spacing when each field has its own stored row path.
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--spacing-field)' }}>
       {inputs}
     </div>
   )
@@ -495,6 +614,7 @@ export function EntryFields({
   const [result, setResult] = useState<LoadResult>()
   const [attempt, setAttempt] = useState(0)
   const { path, readOnly, schemaPath = path } = array
+  const { disabled } = useField({ hasRows: true, potentiallyStalePath: path })
   const api = config.routes.api
 
   useEffect(() => {
@@ -599,14 +719,20 @@ export function EntryFields({
   ])
 
   const current = result?.id === id ? result : undefined
-  const fields = current && 'fields' in current ? current.fields : undefined
-  const definitions = useMemo(
-    () => (fields ? new Map(fields.map((field) => [field.key, field])) : undefined),
-    [fields],
-  )
   if (id === undefined) return null
+  const failed = current && 'error' in current
+  const fields = failed
+    ? getDataByPath<StoredValueRow[]>(path)?.flatMap(
+        ({ fieldKey, fieldLabel, fieldType, fieldMany }) => {
+          const field = { key: fieldKey, label: fieldLabel, fieldType, hasMany: fieldMany }
+          if (!fieldLabel || valueColumn(field) === 'rows') return []
+          // The server-rendered Lexical control takes its read-only state from the document.
+          return fieldType === 'richText' && !readOnly ? [] : [field]
+        },
+      )
+    : current?.fields
   return (
-    <DefinitionFields.Provider value={definitions}>
+    <>
       {editDepth <= 1 && (
         <CollectionBreadcrumb
           definitionID={id}
@@ -614,7 +740,7 @@ export function EntryFields({
           title={current && 'title' in current ? current.title : undefined}
         />
       )}
-      {current && 'error' in current && (
+      {failed && (
         <div role="status">
           Could not load the collection fields.
           <Button buttonStyle="secondary" onClick={() => setAttempt((value) => value + 1)}>
@@ -622,10 +748,16 @@ export function EntryFields({
           </Button>
         </div>
       )}
-      <ArrayField
-        {...array}
-        field={{ ...array.field, maxRows: fields?.length ?? array.field.maxRows }}
-      />
-    </DefinitionFields.Provider>
+      {!current && <ShimmerEffect aria-label="Loading collection fields" role="status" />}
+      {fields && (
+        <EntryValueFields
+          array={array}
+          definitions={fields}
+          maxNestingDepth={maxNestingDepth}
+          path={path}
+          readOnly={readOnly || disabled || failed}
+        />
+      )}
+    </>
   )
 }
