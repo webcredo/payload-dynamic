@@ -12,6 +12,8 @@ export {
   EntryValueArray,
   NestedEntryRowLabel,
   NestedValueField,
+  RichTextValueDescription,
+  RichTextValueLabel,
   TextValueField,
   ValueRowLabel,
 } from './EntryFields'

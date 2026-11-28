@@ -78,7 +78,7 @@ export function postgresValueFields(uploadCollection?: CollectionSlug): Field[] 
     {
       name: 'richTextValue',
       type: 'richText',
-      label: 'Rich text value',
+      label: 'Rich text',
       editor: lexicalEditor(
         uploadCollection
           ? {
@@ -90,7 +90,13 @@ export function postgresValueFields(uploadCollection?: CollectionSlug): Field[] 
           : undefined,
       ),
       validate: validateRichText,
-      admin: { condition: (_, row) => row.fieldType === 'richText' },
+      admin: {
+        condition: (_, row) => row.fieldType === 'richText',
+        components: {
+          Label: 'payload-dynamic/react#RichTextValueLabel',
+          Description: 'payload-dynamic/react#RichTextValueDescription',
+        },
+      },
     },
   ]
 }

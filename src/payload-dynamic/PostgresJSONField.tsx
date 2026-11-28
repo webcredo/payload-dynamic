@@ -6,13 +6,13 @@ import {
   FieldError,
   FieldLabel,
   useField,
-  useFieldPath,
   useForm,
   useFormFields,
   useTranslation,
 } from '@payloadcms/ui'
 import type { JSONFieldClientProps } from 'payload'
 import { useState } from 'react'
+import { useValueDefinition } from './EntryFields'
 import { invalidJSONDraftKey } from './entry-values'
 
 function format(value: unknown) {
@@ -27,16 +27,20 @@ function validateNumber(_: string, value: unknown) {
 }
 
 export function PostgresJSONField(props: JSONFieldClientProps) {
-  const path = useFieldPath() ?? props.path
+  const { definition, path, readOnly: readOnlyFromEntry } = useValueDefinition(props.path)
   const markerPath = `${path.slice(0, path.lastIndexOf('.'))}.${invalidJSONDraftKey}`
-  const { field } = props
+  const label = definition?.label ?? props.field.label
+  const description = definition
+    ? (definition.description ?? undefined)
+    : props.field.admin?.description
+  const required = definition ? Boolean(definition.required) : props.field.required
   const { t } = useTranslation()
   const { dispatchFields, setModified } = useForm()
   const { disabled, showError, value } = useField<unknown>({ potentiallyStalePath: path })
   const invalid = useFormFields(([state]) => state[markerPath]?.value === true)
   const [draft, setDraft] = useState<{ input: string; formattedValue: string }>()
   const formattedValue = format(value)
-  const readOnly = props.readOnly || disabled
+  const readOnly = props.readOnly || readOnlyFromEntry || disabled
 
   function update(source = '') {
     if (readOnly) return
@@ -58,7 +62,7 @@ export function PostgresJSONField(props: JSONFieldClientProps) {
 
   return (
     <div className={`field-type json-field${invalid || showError ? ' error' : ''}`}>
-      <FieldLabel as="span" label={field.label} path={path} required={field.required} />
+      <FieldLabel as="span" label={label} path={path} required={required} />
       <div className="json-field__wrap">
         <FieldError
           message={invalid ? t('validation:invalidInput') : undefined}
@@ -69,14 +73,14 @@ export function PostgresJSONField(props: JSONFieldClientProps) {
           defaultLanguage="json"
           onChange={update}
           options={{
-            ariaLabel: typeof field.label === 'string' ? field.label : field.name,
+            ariaLabel: typeof label === 'string' ? label : props.field.name,
           }}
           readOnly={readOnly}
           value={draft?.formattedValue === formattedValue ? draft.input : formattedValue}
           wrapperProps={{ id: `field-${path.replace(/\./g, '__')}` }}
         />
       </div>
-      <FieldDescription description={field.admin?.description} path={path} />
+      <FieldDescription description={description} path={path} />
     </div>
   )
 }
