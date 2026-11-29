@@ -23,6 +23,7 @@ import {
 } from './access'
 import { availableFieldTypes, type DefinitionField, type FieldType } from './definitions'
 import { type CollectionSlugs, entryDefinitionParam } from './entry-list'
+import type { EntryPaginationConfig } from './entry-pagination'
 import { hasEntryMatching } from './entry-queries'
 import {
   defaultValue,
@@ -882,6 +883,14 @@ export function entryCollection({
     slug: entrySlug,
     // Keep the SQL table when the public slug changes.
     dbName: storage.entries,
+    custom: {
+      payloadDynamicEntry: {
+        definitionSlug,
+        storage,
+        scoped: Boolean(workspace),
+        preserveValuePresence,
+      } satisfies EntryPaginationConfig,
+    },
     ...(versions !== undefined && { versions }),
     labels: { singular: labels?.singular ?? 'Entry', plural: labels?.plural ?? 'Entries' },
     admin: {

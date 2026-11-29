@@ -28,6 +28,12 @@ import {
 } from './version-retention'
 
 export {
+  type PayloadDynamicEntryPage,
+  type PayloadDynamicEntryPageOptions,
+  readPayloadDynamicEntryPage,
+} from './entry-pagination'
+
+export {
   decodePayloadDynamicDefinitionFields,
   decodePayloadDynamicEntryValues,
   encodePayloadDynamicDefinitionFields,
