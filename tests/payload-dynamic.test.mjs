@@ -5,11 +5,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { pathToFileURL } from 'node:url'
-import { postgresAdapter } from '@payloadcms/db-postgres'
+import { postgresAdapter, sql } from '@payloadcms/db-postgres'
 import { sqliteAdapter } from '@payloadcms/db-sqlite'
 import { buildConfig, createPayloadRequest, getPayload, handleEndpoints } from 'payload'
 import { reconcileSiblingRowKeys } from '../src/payload-dynamic/entry-values.ts'
-import { payloadDynamic } from '../src/payload-dynamic/index.ts'
+import { payloadDynamic, readPayloadDynamicEntryPage } from '../src/payload-dynamic/index.ts'
 
 process.env.DISABLE_PAYLOAD_HMR = 'true'
 process.env.PAYLOAD_DROP_DATABASE = 'false'
@@ -1089,6 +1089,220 @@ test('the native plugin works on a clean SQLite installation', async (t) => {
 })
 
 const postgresURL = process.env.TEST_DATABASE_URL
+
+test('PostgreSQL pages Dynamic IDs before hydration and respects workspace and draft scope', {
+  skip: !postgresURL,
+}, async () => {
+  const workspaces = new Map()
+  await withFixture(
+    async ({ payload, schemaName, user, outsiderUser }) => {
+      const createWorkspace = (name) =>
+        payload.create({ collection: 'workspaces', user, data: { name } })
+      const team = await createWorkspace('Team')
+      const otherTeam = await createWorkspace('Other Team')
+      workspaces.set(user.email, [team.id, otherTeam.id])
+      workspaces.set(outsiderUser.email, [team.id])
+      const definitionFields = [
+        { key: 'category', fieldType: 'text' },
+        { key: 'title', fieldType: 'text' },
+        { key: 'score', fieldType: 'number' },
+      ]
+      const define = (slug, workspace) =>
+        payload.create({
+          collection: definitionSlug,
+          user,
+          data: { title: slug, slug, workspace, fields: definitionFields },
+        })
+      const own = await define('own', team.id)
+      const sibling = await define('sibling', team.id)
+      const foreign = await define('foreign', otherTeam.id)
+      const req = await createPayloadRequest({ payload, user })
+      const outsiderReq = await createPayloadRequest({ payload, user: outsiderUser })
+      const page = (options) =>
+        readPayloadDynamicEntryPage({
+          req,
+          collection: 'records',
+          definitionID: own.id,
+          workspaceID: team.id,
+          limit: 2,
+          ...options,
+        })
+      const create = (definition, title, category, score) =>
+        payload.create({
+          collection: 'records',
+          user,
+          data: {
+            title,
+            _status: 'published',
+            definition: definition.id,
+            values: [
+              { fieldKey: 'category', textValue: category },
+              { fieldKey: 'title', textValue: 'Stored field title' },
+              { fieldKey: 'score', numberValue: score },
+            ],
+          },
+        })
+      const first = await create(own, 'First', 'Published', 2)
+      const second = await create(own, 'Second', 'Published', 10)
+      await create(sibling, 'Sibling', 'rare', 10)
+      await create(foreign, 'Foreign', 'rare', 10)
+      for (const category of ['Older draft', 'Latest draft']) {
+        await payload.update({
+          collection: 'records',
+          id: first.id,
+          user,
+          draft: true,
+          data: { values: [{ fieldKey: 'category', textValue: category }] },
+        })
+      }
+
+      // Seed a fixture larger than an application-side scan budget in one statement.
+      const { rows: rare } = await payload.db.pool.query(
+        `WITH heads AS (
+            INSERT INTO "${schemaName}"."paged_entries" (title, definition_id)
+            SELECT 'Seed ' || n, $1 FROM generate_series(1, 10005) AS n
+            RETURNING id, title
+          ), stored AS (
+            INSERT INTO "${schemaName}"."paged_entries_values"
+              (_parent_id, _order, id, field_key, field_label, field_type, text_value)
+            SELECT id, 1, 'category-' || id, 'category', 'Category',
+              'text'::"${schemaName}"."enum_paged_entries_values_field_type",
+              CASE WHEN title IN ('Seed 10004', 'Seed 10005') THEN 'rare' ELSE 'common' END
+            FROM heads
+            RETURNING _parent_id AS id, text_value
+          )
+          SELECT id FROM stored WHERE text_value = 'rare' ORDER BY id`,
+        [own.id],
+      )
+      const rareIDs = rare.map(({ id }) => id)
+      assert.equal(rareIDs.length, 2)
+      assert.deepEqual(await page({ offset: 10005 }), { ids: rareIDs, totalDocs: 10007 })
+      assert.deepEqual(await page({ offset: 10007 }), { ids: [], totalDocs: 10007 })
+      assert.deepEqual(await page({ where: { category: { equals: 'rare' } }, offset: 1 }), {
+        ids: [rareIDs[1]],
+        totalDocs: 2,
+      })
+      assert.deepEqual(
+        await page({
+          where: {
+            and: [{ category: { in: ['rare', 'Rare'] } }, { category: { equals: 'rare' } }],
+          },
+          sort: 'category',
+          entryIDOrder: (id) => sql`-${id}`,
+        }),
+        { ids: rareIDs.toReversed(), totalDocs: 2 },
+      )
+      assert.deepEqual(
+        await page({
+          where: {
+            and: [
+              { category: { equals: 'Published' } },
+              {
+                or: [
+                  { title: { equals: 'First' } },
+                  { 'values.title': { equals: 'Stored field title' } },
+                ],
+              },
+            ],
+          },
+          sort: '-score',
+        }),
+        { ids: [second.id, first.id], totalDocs: 2 },
+      )
+      assert.deepEqual(
+        await page({ draft: true, where: { category: { equals: 'Latest draft' } } }),
+        {
+          ids: [first.id],
+          totalDocs: 1,
+        },
+      )
+      assert.deepEqual(
+        await page({ draft: true, where: { category: { equals: 'Older draft' } } }),
+        {
+          ids: [],
+          totalDocs: 0,
+        },
+      )
+      for (const [draft, ids] of [
+        [false, [first.id, second.id]],
+        [true, [second.id]],
+      ]) {
+        const status = { _status: { equals: 'published' } }
+        const native = await payload.find({
+          collection: 'records',
+          req,
+          draft,
+          sort: 'id',
+          depth: 0,
+          select: { id: true },
+          where: { definition: { equals: own.id }, ...status },
+        })
+        assert.deepEqual(
+          native.docs.map(({ id }) => id),
+          ids,
+        )
+        assert.deepEqual(await page({ draft, where: status }), { ids, totalDocs: native.totalDocs })
+      }
+      assert.equal(await page({ where: { score: { equals: 2 } } }), undefined)
+      assert.equal(await page({ sort: 'values.nested.field' }), undefined)
+      assert.equal(await page({ req: outsiderReq }), undefined)
+      await assert.rejects(
+        page({
+          req: outsiderReq,
+          definitionID: foreign.id,
+          workspaceID: otherTeam.id,
+        }),
+        { status: 404 },
+      )
+      await assert.rejects(page({ definitionID: foreign.id, overrideAccess: true }), {
+        status: 404,
+      })
+      // Payload can leave an older version marked latest when timestamps tie.
+      const ambiguous = await payload.db.pool.query(
+        `UPDATE "${schemaName}"."_paged_entries_history"
+         SET latest = true
+         WHERE parent_id = $1 AND id IN (
+           SELECT _parent_id FROM "${schemaName}"."_paged_entries_history_version_values"
+           WHERE field_key = 'category' AND text_value = 'Older draft'
+         )`,
+        [first.id],
+      )
+      assert.equal(ambiguous.rowCount, 1)
+      await assert.rejects(page({ draft: true }), /Multiple latest Dynamic entry versions/)
+      await assert.rejects(
+        page({ draft: true, where: { category: { equals: 'Latest draft' } } }),
+        /Multiple latest Dynamic entry versions/,
+      )
+      assert.deepEqual(await page({ where: { category: { equals: 'Published' } } }), {
+        ids: [first.id, second.id],
+        totalDocs: 2,
+      })
+    },
+    postgresURL,
+    {
+      storagePrefix: 'paged',
+      collections: { access: { read: ({ req }) => Boolean(req.user) } },
+      entries: {
+        slug: 'records',
+        preserveValuePresence: true,
+        versions: { drafts: true },
+        access: {
+          read: ({ req }) =>
+            req.user?.email === 'other@example.test'
+              ? { title: { equals: 'First' } }
+              : Boolean(req.user),
+        },
+      },
+      workspace: {
+        collection: 'workspaces',
+        allowedIDs: (req) => workspaces.get(req.user?.email) ?? [],
+      },
+    },
+    [{ slug: 'workspaces', fields: [{ name: 'name', type: 'text' }] }],
+    false,
+    { versionsSuffix: '_history' },
+  )
+})
 
 async function verifyEmptyFieldEvolution({ payload, manager }) {
   const keep = { key: 'keep', label: 'Keep', fieldType: 'text' }

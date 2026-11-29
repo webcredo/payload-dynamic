@@ -287,6 +287,30 @@ Use the ID of the **Posts** definition from **Collections** for `postsDefinition
 
 The plugin indexes field keys, numeric values, dates, and choice values. It also adds the compound index `collection_values_key_number_parent_idx` on `(field_key, number_value, _parent_id)`. Check your database's query plan for production filters.
 
+### Page Dynamic entry IDs on PostgreSQL
+
+Use `readPayloadDynamicEntryPage` in server code to filter, order, and count a definition's entries in PostgreSQL. The result contains the physical entry IDs for the requested page and the total number of matches. Load those IDs through Payload to apply document hooks and hydrate the records, then put the records in the returned ID order.
+
+```ts
+import { readPayloadDynamicEntryPage } from 'payload-dynamic'
+
+const page = await readPayloadDynamicEntryPage({
+  req,
+  definitionID: postsDefinitionID,
+  workspaceID: teamID,
+  where: { category: { in: ['news', 'updates'] } },
+  sort: ['-published_date', 'title'],
+  limit: 20,
+  offset: 40,
+})
+```
+
+The helper supports ordering on direct scalar definition fields and the entry's `id`, `title`, `createdAt`, `updatedAt`, and `_status` when drafts are enabled and status is shared across locales. Prefix a definition key with `values.` when it shares a name with entry metadata. Use `equals` and `in` with strings or `null` for text predicates, optionally grouped with `and` or `or`. Missing and cleared values compare as `null`. Set `draft: true` to read latest versions when drafts are enabled. A draft query fails if multiple versions of an entry in the definition are marked latest because native hydration has no single version to load. Set `collection` when using a custom entries slug.
+
+The helper uses the request's transaction when one is active. It checks definition and entry read access by default and verifies the workspace if supplied. When it returns `undefined`, use your existing authorized query for unsupported filters, sorts, adapters, or custom entry access constraints. A server that has already authorized the operation can pass `overrideAccess: true` and an expected `workspaceID`.
+
+The default tie-breaker is ascending physical entry ID. A host with its own persistent ID mapping can pass an `entryIDOrder` callback to supply a PostgreSQL expression for sorting by its ID, followed by the physical ID. Supply this callback only from trusted server code and keep it separate from client query parameters.
+
 ### Migrations
 
 An optional top-level leaf field can be removed or changed to another optional leaf type after its values have been cleared in **every** entry. The server returns `409` with the field label and key while any stored value remains, including `0`, `false`, JSON objects/arrays, or values in an old column. Existing empty rows remain editable after the change; values are never coerced or migrated. Required fields, nested structure changes, and relationship-setting changes still need a separate data migration.

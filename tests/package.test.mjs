@@ -42,6 +42,13 @@ test('built public exports load in plain Node ESM', async () => {
   }
 })
 
+test('the PostgreSQL entry page export keeps its declarations usable without the optional adapter', async () => {
+  const { readPayloadDynamicEntryPage } = await import(manifest.name)
+  assert.equal(typeof readPayloadDynamicEntryPage, 'function')
+  const entryPageTypes = readFileSync(new URL('dist/entry-pagination.d.ts', root), 'utf8')
+  assert.doesNotMatch(entryPageTypes, /@payloadcms\/db-postgres/)
+})
+
 test('disabled plugin returns the exact config without validating reserved slugs', async () => {
   const { payloadDynamic } = await import(manifest.name)
   const config = { collections: [{ slug: 'entries', fields: [] }] }
